@@ -527,13 +527,9 @@ WebRtcVoiceEngine::WebRtcVoiceEngine(
                                     std::move(audio_frame_processor))),
       legacy_send_codecs_(
           LegacyCollectCodecs(encoder_factory_->GetSupportedEncoders(),
-                              !payload_types_in_transport_trial_enabled_)),
-      legacy_recv_codecs_(
-          LegacyCollectCodecs(decoder_factory_->GetSupportedDecoders(),
                               !payload_types_in_transport_trial_enabled_)) {
   RTC_LOG(LS_INFO) << "WebRtcVoiceEngine::WebRtcVoiceEngine";
   RTC_CHECK(adm_);
-  RTC_DCHECK(decoder_factory_);
   RTC_DCHECK(encoder_factory_);
 
   // The rest of our initialization will happen in Init.
@@ -2260,74 +2256,6 @@ RtpParameters WebRtcVoiceReceiveChannel::GetDefaultRtpReceiveParameters()
 bool WebRtcVoiceReceiveChannel::SetRecvCodecs(
     const std::vector<Codec>& codecs_in) {
   RTC_DCHECK_RUN_ON(worker_thread_);
-
-  auto codecs = codecs_in;
-
-  if (!VerifyUniquePayloadTypes(codecs)) {
-    RTC_LOG(LS_ERROR) << "Codec payload types overlap.";
-    return false;
-  }
-
-  // Create a payload type -> SdpAudioFormat map with all the decoders. Fail
-  // unless the factory claims to support all decoders.
-  std::map<int, SdpAudioFormat> decoder_map;
-  for (const Codec& codec : codecs) {
-    // Log a warning if a codec's payload type is changing. This used to be
-    // treated as an error. It's abnormal, but not really illegal.
-    std::optional<Codec> old_codec = FindCodec(recv_params_.codecs, codec);
-    if (old_codec && old_codec->id != codec.id) {
-      RTC_LOG(LS_WARNING) << codec.name << " mapped to a second payload type ("
-                          << codec.id << ", was already mapped to "
-                          << old_codec->id << ")";
-    }
-    auto format = AudioCodecToSdpAudioFormat(codec);
-    if (!IsCodec(codec, kCnCodecName) && !IsCodec(codec, kDtmfCodecName) &&
-        !IsCodec(codec, kRedCodecName) &&
-        !engine()->decoder_factory()->IsSupportedDecoder(format)) {
-      RTC_LOG(LS_ERROR) << "Unsupported codec: " << absl::StrCat(format);
-      return false;
-    }
-    // We allow adding new codecs but don't allow changing the payload type of
-    // codecs that are already configured since we might already be receiving
-    // packets with that payload type. See RFC3264, Section 8.3.2.
-    // TODO(deadbeef): Also need to check for clashes with previously mapped
-    // payload types, and not just currently mapped ones. For example, this
-    // should be illegal:
-    // 1. {100: opus/48000/2, 101: ISAC/16000}
-    // 2. {100: opus/48000/2}
-    // 3. {100: opus/48000/2, 101: ISAC/32000}
-    // Though this check really should happen at a higher level, since this
-    // conflict could happen between audio and video codecs.
-    auto existing = decoder_map_.find(codec.id);
-    if (existing != decoder_map_.end() && !existing->second.Matches(format)) {
-      RTC_LOG(LS_ERROR) << "Attempting to use payload type " << codec.id
-                        << " for " << codec.name
-                        << ", but it is already used for "
-                        << existing->second.name;
-      return false;
-    }
-    decoder_map.insert({codec.id, std::move(format)});
-  }
-
-  if (decoder_map == decoder_map_) {
-    // There's nothing new to configure.
-    return true;
-  }
-
-  bool playout_enabled = playout_;
-  // Receive codecs can not be changed while playing. So we temporarily
-  // pause playout.
-  SetReceive(false);
-  RTC_DCHECK(!playout_);
-
-  decoder_map_ = std::move(decoder_map);
-  for (auto& kv : recv_streams_) {
-    kv.second->SetDecoderMap(decoder_map_);
-  }
-
-  SetReceive(playout_enabled);
-  RTC_DCHECK_EQ(playout_, playout_enabled);
-
   return true;
 }
 

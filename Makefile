@@ -1329,7 +1329,7 @@ INCS/MinGW=-Isrc/modules/audio_device/win
 
 INCS=$(THIRD_PARTY_INCS) $(OWN_INCS) $(INCS/$(OS))
 
-COMMON_CFLAGS=-g -O3 --param=ssp-buffer-size=4 -fdata-sections -ffunction-sections -pipe \
+COMMON_CFLAGS=-g -O2 --param=ssp-buffer-size=4 -fdata-sections -ffunction-sections -pipe \
               -fdata-sections -ffunction-sections -fno-ident -fno-strict-aliasing -fno-builtin-abs \
               -fno-omit-frame-pointer
 CFLAGS/Linux=-pthread -fstack-protector
@@ -1422,7 +1422,7 @@ define TEST_WEBRTC_CC_SRC
 #include <api/video_codecs/video_encoder_factory.h>
 #include <rtc_base/ssl_adapter.h>
 int main(int argc, char** argv) {
-    if (!rtc::InitializeSSL()) {
+    if (!webrtc::InitializeSSL()) {
         std::cerr << "Failed to init SSL." << std::endl;
         return 1;
     }
@@ -1431,12 +1431,13 @@ int main(int argc, char** argv) {
         webrtc::CreateBuiltinAudioEncoderFactory(),
         nullptr, nullptr, nullptr, nullptr, nullptr);
     webrtc::PeerConnectionInterface::RTCConfiguration config;
-    auto pc = factory->CreatePeerConnection(config, webrtc::PeerConnectionDependencies(nullptr));
-    auto video_track = factory->CreateVideoTrack("test", nullptr);
+    auto pc = factory->CreatePeerConnectionOrError(
+        config, webrtc::PeerConnectionDependencies(nullptr)).value();
+    auto video_track = factory->CreateVideoTrack(nullptr, "test");
     auto stream = factory->CreateLocalMediaStream("test");
     stream->AddTrack(video_track);
     pc->AddStream(stream.get());
-    if (!rtc::CleanupSSL()) {
+    if (!webrtc::CleanupSSL()) {
         std::cerr << "Failed to clean SSL." << std::endl;
         return 1;
     }
@@ -1474,6 +1475,9 @@ install_webrtc_hdrs:
 	mkdir -p $(PREFIX)/include/webrtc/api/crypto
 	install -C src/api/crypto/*.h $(PREFIX)/include/webrtc/api/crypto
 
+	mkdir -p $(PREFIX)/include/webrtc/api/environment
+	install -C src/api/environment/*.h $(PREFIX)/include/webrtc/api/environment
+
 	mkdir -p $(PREFIX)/include/webrtc/api/metronome
 	install -C src/api/metronome/*.h $(PREFIX)/include/webrtc/api/metronome
 
@@ -1482,6 +1486,9 @@ install_webrtc_hdrs:
 
 	mkdir -p $(PREFIX)/include/webrtc/api/rtc_event_log
 	install -C src/api/rtc_event_log/*.h $(PREFIX)/include/webrtc/api/rtc_event_log
+
+	mkdir -p $(PREFIX)/include/webrtc/api/sframe
+	install -C src/api/sframe/*.h $(PREFIX)/include/webrtc/api/sframe
 
 	mkdir -p $(PREFIX)/include/webrtc/api/stats
 	install -C src/api/stats/*.h $(PREFIX)/include/webrtc/api/stats
@@ -1500,6 +1507,13 @@ install_webrtc_hdrs:
 
 	mkdir -p $(PREFIX)/include/webrtc/api/video
 	install -C src/api/video/*.h $(PREFIX)/include/webrtc/api/video
+
+	mkdir -p $(PREFIX)/include/webrtc/api/video/corruption_detection
+	install -C src/api/video/corruption_detection/*.h \
+		$(PREFIX)/include/webrtc/api/video/corruption_detection
+
+	mkdir -p $(PREFIX)/include/webrtc/api/video/timing
+	install -C src/api/video/timing/*.h $(PREFIX)/include/webrtc/api/video/timing
 
 	mkdir -p $(PREFIX)/include/webrtc/api/video_codecs
 	install -C src/api/video_codecs/*.h $(PREFIX)/include/webrtc/api/video_codecs
@@ -1595,6 +1609,12 @@ install_webrtc_hdrs:
 	mkdir -p $(PREFIX)/include/webrtc/p2p/client
 	install -C src/p2p/client/*.h $(PREFIX)/include/webrtc/p2p/client
 
+	mkdir -p $(PREFIX)/include/webrtc/p2p/dtls
+	install -C src/p2p/dtls/*.h $(PREFIX)/include/webrtc/p2p/dtls
+
+	mkdir -p $(PREFIX)/include/webrtc/p2p/test
+	install -C src/p2p/test/*.h $(PREFIX)/include/webrtc/p2p/test
+
 	mkdir -p $(PREFIX)/include/webrtc/pc
 	install -C src/pc/*.h $(PREFIX)/include/webrtc/pc
 
@@ -1621,10 +1641,6 @@ install_webrtc_hdrs:
 
 	mkdir -p $(PREFIX)/include/webrtc/rtc_base/synchronization
 	install -C src/rtc_base/synchronization/*.h $(PREFIX)/include/webrtc/rtc_base/synchronization
-
-	mkdir -p $(PREFIX)/include/webrtc/rtc_base/third_party/sigslot
-	install -C src/rtc_base/third_party/sigslot/*.h \
-	           $(PREFIX)/include/webrtc/rtc_base/third_party/sigslot
 
 	mkdir -p $(PREFIX)/include/webrtc/rtc_base/system
 	install -C src/rtc_base/system/*.h $(PREFIX)/include/webrtc/rtc_base/system

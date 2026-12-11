@@ -2913,82 +2913,11 @@ RtpParameters WebRtcVideoReceiveChannel::GetDefaultRtpReceiveParameters()
 bool WebRtcVideoReceiveChannel::GetChangedReceiverParameters(
     const VideoReceiverParameters& params,
     ChangedReceiverParameters* changed_params) const {
-  if (!ValidateCodecFormats(params.codecs)) {
-    return false;
-  }
-
-  // Handle receive codecs.
-  auto result = MapCodecs(params.codecs);
-  if (!result.ok()) {
-    RTC_LOG(LS_ERROR) << "GetChangedReceiverParameters called without valid "
-                         "video codecs, error ="
-                      << result.error();
-    return false;
-  }
-  const std::vector<VideoCodecSettings> mapped_codecs = result.value();
-
-  // Verify that every mapped codec is supported locally.
-  if (params.is_stream_active) {
-    const std::vector<Codec> local_supported_codecs =
-        GetPayloadTypesAndDefaultCodecs(decoder_factory_,
-                                        /*is_decoder_factory=*/true,
-                                        /*include_rtx=*/true,
-                                        env_.field_trials());
-    for (const VideoCodecSettings& mapped_codec : mapped_codecs) {
-      if (!FindMatchingVideoCodec(local_supported_codecs, mapped_codec.codec)) {
-        RTC_LOG(LS_ERROR) << "GetChangedReceiverParameters called with "
-                             "unsupported video codec: "
-                          << mapped_codec.codec.ToString();
-        return false;
-      }
-    }
-  }
-
-  if (NonFlexfecReceiveCodecsHaveChanged(recv_codecs_, mapped_codecs)) {
-    changed_params->codec_settings =
-        std::optional<std::vector<VideoCodecSettings>>(mapped_codecs);
-  }
-
-  int flexfec_payload_type = mapped_codecs.front().flexfec_payload_type;
-  if (flexfec_payload_type != recv_flexfec_payload_type_) {
-    changed_params->flexfec_payload_type = flexfec_payload_type;
-  }
-
-  if (params.rtcp.reduced_size != recv_params_.rtcp.reduced_size) {
-    changed_params->rtcp_mode =
-        params.rtcp.reduced_size ? RtcpMode::kReducedSize : RtcpMode::kCompound;
-  }
-
-  return true;
+  return false;
 }
 
 bool WebRtcVideoReceiveChannel::SetReceiverParameters(
     const VideoReceiverParameters& params) {
-  RTC_DCHECK_RUN_ON(&thread_checker_);
-  TRACE_EVENT0("webrtc", "WebRtcVideoReceiveChannel::SetReceiverParameters");
-  RTC_LOG(LS_INFO) << "SetReceiverParameters: " << params.ToString();
-  ChangedReceiverParameters changed_params;
-  if (!GetChangedReceiverParameters(params, &changed_params)) {
-    return false;
-  }
-  if (changed_params.flexfec_payload_type) {
-    RTC_DLOG(LS_INFO) << "Changing FlexFEC payload type (recv) from "
-                      << recv_flexfec_payload_type_ << " to "
-                      << *changed_params.flexfec_payload_type;
-    recv_flexfec_payload_type_ = *changed_params.flexfec_payload_type;
-  }
-  if (changed_params.codec_settings) {
-    RTC_DLOG(LS_INFO) << "Changing recv codecs from "
-                      << CodecSettingsVectorToString(recv_codecs_) << " to "
-                      << CodecSettingsVectorToString(
-                             *changed_params.codec_settings);
-    recv_codecs_ = *changed_params.codec_settings;
-  }
-
-  for (auto& kv : receive_streams_) {
-    kv.second->SetReceiverParameters(changed_params);
-  }
-  recv_params_ = params;
   return true;
 }
 
@@ -3042,64 +2971,7 @@ bool WebRtcVideoReceiveChannel::AddRecvStream(const StreamParams& sp) {
 
 bool WebRtcVideoReceiveChannel::AddRecvStream(const StreamParams& sp,
                                               bool default_stream) {
-  RTC_DCHECK_RUN_ON(&thread_checker_);
-
-  RTC_LOG(LS_INFO) << "AddRecvStream"
-                   << (default_stream ? " (default stream)" : "") << ": "
-                   << sp.ToString();
-  if (!sp.has_ssrcs()) {
-    // This is a StreamParam with unsignaled SSRCs. Store it, so it can be used
-    // later when we know the SSRC on the first packet arrival.
-    unsignaled_stream_params_ = sp;
-    return true;
-  }
-
-  if (!ValidateStreamParams(sp))
-    return false;
-
-  for (uint32_t ssrc : sp.ssrcs) {
-    // Remove running stream if this was a default stream.
-    const auto& prev_stream = receive_streams_.find(ssrc);
-    if (prev_stream != receive_streams_.end()) {
-      if (default_stream || !prev_stream->second->IsDefaultStream()) {
-        RTC_LOG(LS_ERROR) << "Receive stream for SSRC '" << ssrc
-                          << "' already exists.";
-        return false;
-      }
-      DeleteReceiveStream(prev_stream->second);
-      receive_streams_.erase(prev_stream);
-    }
-  }
-
-  if (!ValidateReceiveSsrcAvailability(sp))
-    return false;
-
-  for (uint32_t used_ssrc : sp.ssrcs)
-    receive_ssrcs_.insert(used_ssrc);
-
-  VideoReceiveStreamInterface::Config config(transport(), decoder_factory_);
-  FlexfecReceiveStream::Config flexfec_config(transport());
-  ConfigureReceiverRtp(&config, &flexfec_config, sp);
-
-  config.crypto_options = crypto_options_;
-  config.enable_prerenderer_smoothing =
-      video_config_.enable_prerenderer_smoothing;
-  if (!sp.stream_ids().empty()) {
-    config.sync_group = sp.stream_ids()[0];
-  }
-
-  if (unsignaled_frame_transformer_ && !config.frame_transformer)
-    config.frame_transformer = unsignaled_frame_transformer_;
-
-  config.rtp.rtcp_xr.receiver_reference_time_report = enable_non_sender_rtt_;
-  auto receive_stream = new WebRtcVideoReceiveStream(
-      env_, call_, sp, std::move(config), default_stream, recv_codecs_,
-      flexfec_config);
-  if (receiving_) {
-    receive_stream->StartReceiveStream();
-  }
-  receive_streams_[sp.first_ssrc()] = receive_stream;
-  return true;
+  return false;
 }
 
 void WebRtcVideoReceiveChannel::ConfigureReceiverRtp(
